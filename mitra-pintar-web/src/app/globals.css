@@ -1,0 +1,69 @@
+@import "tailwindcss";
+
+:root {
+  --background: #060b19;
+  --foreground: #ffffff;
+  
+  --color-navy-dark: #060b19;
+  --color-navy-card: #0a1128;
+  --color-navy-hover: #111b38;
+  --color-navy-accent: #1b264f;
+  --color-emerald-accent: #10b981;
+  --color-emerald-hover: #059669;
+}
+
+@theme {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-navy-dark: var(--color-navy-dark);
+  --color-navy-card: var(--color-navy-card);
+  --color-navy-hover: var(--color-navy-hover);
+  --color-navy-accent: var(--color-navy-accent);
+  --color-emerald-accent: var(--color-emerald-accent);
+  --color-emerald-hover: var(--color-emerald-hover);
+  
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-mono, monospace;
+}
+
+body {
+  background-color: var(--color-navy-dark);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Custom scrollbars for a highly polished dark UI */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #060b19;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #111b38;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #10b981;
+}
+
+@keyframes pulse-slow {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: .6;
+    transform: scale(1.05);
+  }
+}
+
+.animate-pulse-slow {
+  animation: pulse-slow 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
