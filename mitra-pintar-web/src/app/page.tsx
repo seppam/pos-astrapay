@@ -405,6 +405,13 @@ export default function Home() {
 
   return (
     <div className="flex min-h-screen w-full bg-navy-dark text-white">
+      {/* Demo Mode Banner */}
+      <div className="w-full bg-amber-600/90 border-b border-amber-500/40 px-4 py-2 flex items-center justify-center gap-2 text-center">
+        <span className="text-[10px] sm:text-xs font-bold text-amber-100 tracking-wide uppercase">
+          ⚠️ MODE SIMULASI — Data dan transaksi tidak nyata. Hubungi AstraPay untuk API sandbox produksi.
+        </span>
+      </div>
+
       {/* Sidebar Navigation */}
       <Sidebar
         currentTab={currentTab}

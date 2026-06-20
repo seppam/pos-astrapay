@@ -455,7 +455,14 @@ export default function App() {
   return (
     <SafeAreaView style={styles.safeArea}>
       <RNStatusBar barStyle="light-content" backgroundColor="#0a1128" />
-      
+
+      {/* Demo Mode Banner */}
+      <View style={{ backgroundColor: '#d97706', paddingVertical: 6, paddingHorizontal: 12, alignItems: 'center' }}>
+        <Text style={{ color: '#fff', fontSize: 11, fontWeight: '700', textAlign: 'center', letterSpacing: 0.3 }}>
+          ⚠️ MODE SIMULASI — Data dan transaksi tidak nyata. Hubungi AstraPay untuk API sandbox produksi.
+        </Text>
+      </View>
+
       {/* Mock Status Bar */}
       <View style={styles.statusBarMock}>
         <Text style={styles.statusBarTime}>{currentTime}</Text>
