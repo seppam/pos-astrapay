@@ -13,6 +13,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { generateQRIS, checkQRISStatus } from './src/api/astrapay';
 
 // Initial Indonesian kiosk dataset of 18 realistic products
 const INITIAL_PRODUCTS = [
@@ -41,8 +42,8 @@ const formatPrice = (num) => {
 };
 
 // Procedural QR Code generator utility
-const getQRMatrix = (invoiceId, price) => {
-  const str = `${invoiceId}-${price}`;
+const getQRMatrix = (payload) => {
+  const str = payload || '';
   let hash = 0;
   for (let i = 0; i < str.length; i++) {
     hash = str.charCodeAt(i) + ((hash << 5) - hash);
@@ -61,10 +62,10 @@ const getQRMatrix = (invoiceId, price) => {
 };
 
 // Dynamic QRIS Renderer with payload inspection
-const DynamicQRCode = ({ invoiceId, price }) => {
-  const matrix = getQRMatrix(invoiceId, price);
+const DynamicQRCode = ({ qrPayload }) => {
+  const matrix = getQRMatrix(qrPayload);
   const [showPayload, setShowPayload] = useState(false);
-  const payloadStr = `ASTRAPAY|QRIS|${invoiceId}|${price}|MERCHANT_MITRA_PINTAR`;
+  const payloadStr = qrPayload;
 
   return (
     <View style={styles.qrWrapper}>
@@ -213,12 +214,14 @@ export default function App() {
   const [invoiceId, setInvoiceId] = useState('');
   const [refNo, setRefNo] = useState('');
   const [timestamp, setTimestamp] = useState('');
+  const [qrPayload, setQrPayload] = useState('');
 
   // Status Bar live clock
   const [currentTime, setCurrentTime] = useState('22:59');
 
   const processingTimerRef = useRef(null);
   const successTimerRef = useRef(null);
+  const pollingIntervalRef = useRef(null);
 
   useEffect(() => {
     const updateTime = () => {
@@ -233,8 +236,38 @@ export default function App() {
       clearInterval(interval);
       if (processingTimerRef.current) clearTimeout(processingTimerRef.current);
       if (successTimerRef.current) clearTimeout(successTimerRef.current);
+      if (pollingIntervalRef.current) clearInterval(pollingIntervalRef.current);
     };
   }, []);
+
+  // Polling mechanism to check QRIS payment status via API
+  useEffect(() => {
+    if (paymentState === 'pending' && invoiceId) {
+      if (pollingIntervalRef.current) clearInterval(pollingIntervalRef.current);
+
+      pollingIntervalRef.current = setInterval(async () => {
+        try {
+          const res = await checkQRISStatus(invoiceId);
+          if (res && res.status === 'success') {
+            setPaymentState('success');
+            if (pollingIntervalRef.current) {
+              clearInterval(pollingIntervalRef.current);
+              pollingIntervalRef.current = null;
+            }
+          }
+        } catch (error) {
+          console.error('[Polling Error]', error);
+        }
+      }, 2500);
+    }
+
+    return () => {
+      if (pollingIntervalRef.current) {
+        clearInterval(pollingIntervalRef.current);
+        pollingIntervalRef.current = null;
+      }
+    };
+  }, [paymentState, invoiceId]);
 
   // Cart operations
   const incrementQty = (id) => {
@@ -272,12 +305,13 @@ export default function App() {
   }, 0);
 
   // CRIT-02 & POT-01: State Machine with Safe Timer Cleanups
-  const handleBuatQRIS = () => {
+  const handleBuatQRIS = async () => {
     if (totalItems === 0) return;
     
     // Clear any lingering timers
     if (processingTimerRef.current) clearTimeout(processingTimerRef.current);
     if (successTimerRef.current) clearTimeout(successTimerRef.current);
+    if (pollingIntervalRef.current) clearInterval(pollingIntervalRef.current);
     
     const rand = Math.floor(1000 + Math.random() * 9000);
     const dateObj = new Date();
@@ -285,7 +319,8 @@ export default function App() {
     
     // Set Invoice & Ref Numbers
     const uuidSeed = Math.floor(100000 + Math.random() * 900000);
-    setInvoiceId(`AP-POS-${dateStr}-${uuidSeed}`);
+    const newInvoiceId = `AP-POS-${dateStr}-${uuidSeed}`;
+    setInvoiceId(newInvoiceId);
     setRefNo(`REF-ASTRA-${Math.floor(10000000 + Math.random() * 90000000)}`);
     
     // Timestamp format
@@ -296,19 +331,28 @@ export default function App() {
     setIsModalVisible(true);
     setPaymentState('processing');
 
-    // Simulate network API request to fetch QRIS payload (1.5 seconds)
-    processingTimerRef.current = setTimeout(() => {
+    try {
+      const response = await generateQRIS(totalPrice, newInvoiceId);
+      if (response && response.status === 'success' && response.data) {
+        setQrPayload(response.data.qrString);
+        setPaymentState('pending');
+      } else {
+        throw new Error('Gagal membuat QRIS');
+      }
+    } catch (err) {
+      console.warn('[handleBuatQRIS Error] Using simulated backup payload.', err);
+      setQrPayload(`ASTRAPAY|QRIS|${newInvoiceId}|${totalPrice}|dummy_merchant_123`);
       setPaymentState('pending');
-
-      // Random network delay between 2 and 4 seconds for scan simulator
-      const randomDelay = Math.floor(2000 + Math.random() * 2000);
-      successTimerRef.current = setTimeout(() => {
-        setPaymentState('success');
-      }, randomDelay);
-    }, 1500);
+    }
   };
 
   const handleCloseSuccess = () => {
+    // Clear any polling interval
+    if (pollingIntervalRef.current) {
+      clearInterval(pollingIntervalRef.current);
+      pollingIntervalRef.current = null;
+    }
+
     // CRIT-01: Decrement stock from products list state
     setProducts((prevProducts) => 
       prevProducts.map((prod) => {
@@ -330,6 +374,10 @@ export default function App() {
     // POT-01: Clean up timeouts safely on cancellation
     if (processingTimerRef.current) clearTimeout(processingTimerRef.current);
     if (successTimerRef.current) clearTimeout(successTimerRef.current);
+    if (pollingIntervalRef.current) {
+      clearInterval(pollingIntervalRef.current);
+      pollingIntervalRef.current = null;
+    }
     setIsModalVisible(false);
     setPaymentState('none');
   };
@@ -552,7 +600,7 @@ export default function App() {
                 </View>
 
                 {/* Real Procedural QR Code */}
-                <DynamicQRCode invoiceId={invoiceId} price={totalPrice} />
+                <DynamicQRCode qrPayload={qrPayload} />
 
                 {/* Status Indicator */}
                 <View style={styles.statusWaitRow}>

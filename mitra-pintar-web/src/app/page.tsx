@@ -9,6 +9,7 @@ import InventoryForecast, { InventoryItem } from '@/components/InventoryForecast
 import MicroLending from '@/components/MicroLending';
 import RiwayatQRIS, { QRISTransaction } from '@/components/RiwayatQRIS';
 import AnalyticsCharts from '@/components/AnalyticsCharts';
+import { getWalletBalance, disburse, applyLoan, repayLoan } from '@/lib/astrapay';
 
 // Default / Fallback Business Data Constants
 const DEFAULT_SALDO = 2450000;
@@ -100,7 +101,20 @@ export default function Home() {
 
   // Client-side mount lifecycle manager to completely eliminate visual hydration flash (Solves P0-02)
   useEffect(() => {
+    async function fetchBalance() {
+      try {
+        const response = await getWalletBalance();
+        // Only update balance from real API responses — ignore the simulation fallback
+        // which returns a dummy 5M value that would overwrite persisted localStorage state
+        if (response && response.status === 'success' && !response.isFallback) {
+          setSaldoAstraPay(response.balance);
+        }
+      } catch (err) {
+        console.error('Gagal memuat saldo dari API:', err);
+      }
+    }
     setMounted(true);
+    fetchBalance();
   }, []);
 
   // Write changes back to localStorage reactively
@@ -147,7 +161,7 @@ export default function Home() {
   const creditScore = calculateCreditScore(transactionVolume, inventoryItems);
 
   // Handles simulated quick restock flow resolving nested functional state updaters (Solves P0-01)
-  const handleRestock = (id: string) => {
+  const handleRestock = async (id: string) => {
     const { saldoAstraPay: currentSaldo, inventoryItems: currentItems } = stateRef.current;
     const item = currentItems.find((i) => i.id === id);
     if (!item) return;
@@ -160,108 +174,125 @@ export default function Home() {
 
     setRestockingId(id);
 
-    // Simulate network delay
-    setTimeout(() => {
-      // Extract latest state snapshots from Ref to prevent race conditions or stale variables
-      const { saldoAstraPay: latestSaldo, inventoryItems: latestItems } = stateRef.current;
-      const latestItem = latestItems.find((i) => i.id === id);
-      if (!latestItem) {
-        setRestockingId(null);
-        return;
-      }
+    try {
+      const response = await disburse(item.restockCost, id);
+      if (response && response.status === 'success') {
+        // Extract latest state snapshots from Ref to prevent race conditions or stale variables
+        const { saldoAstraPay: latestSaldo, inventoryItems: latestItems } = stateRef.current;
+        const latestItem = latestItems.find((i) => i.id === id);
+        if (!latestItem) {
+          setRestockingId(null);
+          return;
+        }
 
-      if (latestSaldo < latestItem.restockCost) {
-        alert(`Saldo AstraPay tidak mencukupi untuk melakukan kulakan.`);
-        setRestockingId(null);
-        return;
-      }
+        if (latestSaldo < latestItem.restockCost) {
+          alert(`Saldo AstraPay tidak mencukupi untuk melakukan kulakan.`);
+          setRestockingId(null);
+          return;
+        }
 
-      const cost = latestItem.restockCost;
-      const name = latestItem.name;
-      const qty = latestItem.restockQuantity;
+        const cost = latestItem.restockCost;
+        const name = latestItem.name;
+        const qty = latestItem.restockQuantity;
 
-      // Sequentially apply updates at the top level OUTSIDE each other (Adheres to React 18 standards / Solves P0-01)
-      setSaldoAstraPay(latestSaldo - cost);
-      
-      setInventoryItems(
-        latestItems.map((i) =>
-          i.id === id
-            ? {
-                ...i,
-                stock: i.stock + qty,
-                status: 'Aman' as const,
-                aiAction: `Sukses kulakan ${qty} unit. Stok terpenuhi.`,
-              }
-            : i
-        )
-      );
+        // Sequentially apply updates at the top level OUTSIDE each other (Adheres to React 18 standards / Solves P0-01)
+        setSaldoAstraPay(latestSaldo - cost);
+        
+        setInventoryItems(
+          latestItems.map((i) =>
+            i.id === id
+              ? {
+                  ...i,
+                  stock: i.stock + qty,
+                  status: 'Aman' as const,
+                  aiAction: `Sukses kulakan ${qty} unit. Stok terpenuhi.`,
+                }
+              : i
+          )
+        );
 
-      // Remove the specific alert notification
-      setNotifications((prev) => prev.filter((n) => !n.id.includes(id)));
+        // Remove the specific alert notification
+        setNotifications((prev) => prev.filter((n) => !n.id.includes(id)));
 
-      // Add success notification
-      const newNotifId = `notif-success-${Date.now()}`;
-      const formattedCost = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(cost);
-      setNotifications((prev) => [
-        {
-          id: newNotifId,
-          text: `Kulakan ${name} (${qty} Pcs) berhasil. Saldo didebet ${formattedCost}.`,
+        // Add success notification
+        const newNotifId = `notif-success-${Date.now()}`;
+        const formattedCost = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(cost);
+        setNotifications((prev) => [
+          {
+            id: newNotifId,
+            text: `Kulakan ${name} (${qty} Pcs) berhasil. Saldo didebet ${formattedCost}.`,
+            time: 'Baru saja',
+            type: 'info' as const,
+          },
+          ...prev,
+        ]);
+
+        // Push transaction record
+        const newTx: QRISTransaction = {
+          id: response.transactionId || `AP-RESTOCK-${Math.floor(1000 + Math.random() * 9000)}`,
+          customerName: `KULAKAN: ${name}`,
+          amount: cost,
           time: 'Baru saja',
-          type: 'info' as const,
-        },
-        ...prev,
-      ]);
-
-      // Push transaction record
-      const newTx: QRISTransaction = {
-        id: `AP-RESTOCK-${Math.floor(1000 + Math.random() * 9000)}`,
-        customerName: `KULAKAN: ${name}`,
-        amount: cost,
-        time: 'Baru saja',
-        status: 'Sukses',
-        method: 'Saldo AstraPay',
-        type: 'KULAKAN',
-      };
-      setTransactions((prev) => [newTx, ...prev]);
-
+          status: 'Sukses',
+          method: 'Saldo AstraPay',
+          type: 'KULAKAN',
+        };
+        setTransactions((prev) => [newTx, ...prev]);
+      } else {
+        alert('Kulakan gagal: Respon API tidak berhasil.');
+      }
+    } catch (err) {
+      console.error(err);
+      alert('Terjadi kesalahan koneksi saat melakukan kulakan.');
+    } finally {
       setRestockingId(null);
-    }, 1200);
+    }
   };
 
   // Handles state updates when a Micro-Lending contract is confirmed and disbursed
-  const handleApproveLoan = (amount: number) => {
-    // Sequentially apply updates at the top level OUTSIDE each other (Solves P0-01)
-    setSaldoAstraPay((prev) => prev + amount);
-    setLendingLimit((prev) => Math.max(0, prev - amount));
+  const handleApproveLoan = async (amount: number) => {
+    try {
+      const response = await applyLoan(amount, 12);
+      if (response && response.status === 'success') {
+        // Sequentially apply updates at the top level OUTSIDE each other (Solves P0-01)
+        setSaldoAstraPay((prev) => prev + amount);
+        setLendingLimit((prev) => Math.max(0, prev - amount));
 
-    // Push alert notification
-    const newNotifId = `notif-loan-${Date.now()}`;
-    const formattedAmount = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(amount);
-    setNotifications((prev) => [
-      {
-        id: newNotifId,
-        text: `Dana pinjaman modal cair ${formattedAmount} ke Saldo AstraPay.`,
-        time: 'Baru saja',
-        type: 'success' as const,
-      },
-      ...prev,
-    ]);
+        // Push alert notification
+        const newNotifId = `notif-loan-${Date.now()}`;
+        const formattedAmount = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(amount);
+        setNotifications((prev) => [
+          {
+            id: newNotifId,
+            text: `Dana pinjaman modal cair ${formattedAmount} ke Saldo AstraPay.`,
+            time: 'Baru saja',
+            type: 'success' as const,
+          },
+          ...prev,
+        ]);
 
-    // Push transaction log
-    const newTx: QRISTransaction = {
-      id: `AP-LOAN-${Math.floor(1000 + Math.random() * 9000)}`,
-      customerName: 'Pencairan Modal Astra Financial',
-      amount: amount,
-      time: 'Baru saja',
-      status: 'Sukses',
-      method: 'Astra Financial',
-      type: 'PINJAMAN',
-    };
-    setTransactions((prev) => [newTx, ...prev]);
+        // Push transaction log
+        const newTx: QRISTransaction = {
+          id: response.loanId || `AP-LOAN-${Math.floor(1000 + Math.random() * 9000)}`,
+          customerName: 'Pencairan Modal Astra Financial',
+          amount: amount,
+          time: 'Baru saja',
+          status: 'Sukses',
+          method: 'Astra Financial',
+          type: 'PINJAMAN',
+        };
+        setTransactions((prev) => [newTx, ...prev]);
+      } else {
+        alert('Pengajuan pinjaman modal ditolak oleh API.');
+      }
+    } catch (err) {
+      console.error(err);
+      alert('Gagal menghubungkan ke layanan pinjaman modal Astra Financial.');
+    }
   };
 
   // Handles loan repayments sequentially outside functional state updates (Solves P0-01)
-  const handleRepayLoan = (amount: number) => {
+  const handleRepayLoan = async (amount: number) => {
     const { saldoAstraPay: currentSaldo } = stateRef.current;
 
     if (currentSaldo < amount) {
@@ -269,36 +300,56 @@ export default function Home() {
       return;
     }
 
-    // Apply updates sequentially at the top level OUTSIDE each other (Solves P0-01)
-    setSaldoAstraPay(currentSaldo - amount);
-    setLendingLimit((prevLimit) => Math.min(15000000, prevLimit + amount));
+    try {
+      const txId = `REP-TXN-${Date.now()}`;
+      const response = await repayLoan(txId, amount);
+      if (response && response.status === 'success') {
+        const { saldoAstraPay: latestSaldo } = stateRef.current;
+        if (latestSaldo < amount) {
+          alert('Saldo AstraPay tidak mencukupi.');
+          return;
+        }
 
-    const newNotifId = `notif-repay-${Date.now()}`;
-    const formattedAmount = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(amount);
-    setNotifications((prev) => [
-      {
-        id: newNotifId,
-        text: `Pembayaran angsuran sebesar ${formattedAmount} berhasil diselesaikan.`,
-        time: 'Baru saja',
-        type: 'success' as const,
-      },
-      ...prev,
-    ]);
+        // Apply updates sequentially at the top level OUTSIDE each other (Solves P0-01)
+        setSaldoAstraPay(latestSaldo - amount);
+        setLendingLimit((prevLimit) => Math.min(15000000, prevLimit + amount));
 
-    const newTx: QRISTransaction = {
-      id: `AP-REPAY-${Math.floor(1000 + Math.random() * 9000)}`,
-      customerName: 'Pembayaran Angsuran Modal',
-      amount: amount,
-      time: 'Baru saja',
-      status: 'Sukses',
-      method: 'Saldo AstraPay',
-      type: 'REPAYMENT',
-    };
-    setTransactions((prev) => [newTx, ...prev]);
+        const newNotifId = `notif-repay-${Date.now()}`;
+        const formattedAmount = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(amount);
+        setNotifications((prev) => [
+          {
+            id: newNotifId,
+            text: `Pembayaran angsuran sebesar ${formattedAmount} berhasil diselesaikan.`,
+            time: 'Baru saja',
+            type: 'success' as const,
+          },
+          ...prev,
+        ]);
+
+        const newTx: QRISTransaction = {
+          id: response.receiptId || `AP-REPAY-${Math.floor(1000 + Math.random() * 9000)}`,
+          customerName: 'Pembayaran Angsuran Modal',
+          amount: amount,
+          time: 'Baru saja',
+          status: 'Sukses',
+          method: 'Saldo AstraPay',
+          type: 'REPAYMENT',
+        };
+        setTransactions((prev) => [newTx, ...prev]);
+      } else {
+        alert('Gagal menyelesaikan pembayaran angsuran via API.');
+      }
+    } catch (err) {
+      console.error(err);
+      alert('Terjadi kesalahan saat memproses pembayaran angsuran.');
+    }
   };
 
   // Fully integrated Mock QRIS Transaction (Solves P0-04)
-  const handleTriggerMockTransaction = () => {
+  const handleTriggerMockTransaction = async () => {
+    // Mimic webhook receiving an incoming payment
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+
     const customers = [
       'Rudi Wijaya', 'Sari Indah', 'Anto Wibowo', 'Putri Lestari', 
       'Hendra Gunawan', 'Taufik Rahman', 'Mega Lestari', 'Joko Susilo'
