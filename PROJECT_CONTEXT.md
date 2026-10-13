@@ -1,7 +1,7 @@
 # POS Astrapay (Mitra Pintar) — Project Context
 
 > **For:** Google Gemini / Antigravity continuation
-> **Goal:** Integrate AstraPay sandbox API, make both web + mobile production-ready
+> **Goal (not achieved):** Integrate AstraPay sandbox API, make both web + mobile production-ready. Current state: prototype on simulated responses only.
 > **Last updated:** 2026-06-20 — QA complete, bug fixed, README updated
 
 ---
@@ -16,7 +16,7 @@ A dual-platform Point-of-Sale system for Indonesian small merchants (warung/kios
 
 | Platform | URL / Location | Status |
 |---|---|---|
-| **Web Dashboard** (merchant admin) | https://pos-astrapay.vercel.app/ | ✅ Live |
+| **Web Dashboard** (merchant admin) | https://pos-astrapay.vercel.app/ | Offline (Vercel deployment paused) |
 | **Mobile POS** (in-store terminal) | `mitra-pintar-mobile/` | ⚠️ Built, not deployed |
 
 ---

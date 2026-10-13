@@ -1,6 +1,27 @@
 # Mitra Pintar — POS Astrapay
 
-Dual-platform Point-of-Sale system for Indonesian small merchants (warung / kios), integrated with the **AstraPay Sandbox API**.
+Dual-platform Point-of-Sale **prototype** for Indonesian small merchants (warung / kios), built as a participant entry for the AstraPay Hackathon.
+
+> **Status: prototype.** All payment, wallet, disbursement and loan flows run on **local simulated responses** with mock data. The code contains API-call stubs shaped after AstraPay-style endpoints, but a real AstraPay Sandbox integration was **never completed or tested** (no sandbox credentials were obtained).
+>
+> **Live demo: currently offline** (the previous Vercel deployment at `pos-astrapay.vercel.app` is paused). Run it locally using the steps below.
+
+## Screenshots
+
+Web dashboard, captured from a local build in simulation mode (mock data).
+
+| | |
+|---|---|
+| ![Overview](docs/screenshots/dashboard-overview.webp) | ![AI inventory forecast](docs/screenshots/ai-inventory-forecast.webp) |
+| Business overview | AI inventory forecast (rule-based restock suggestions) |
+| ![Micro-lending](docs/screenshots/micro-lending.webp) | ![QRIS history](docs/screenshots/qris-history.webp) |
+| Micro-lending simulation | QRIS transaction history |
+
+Mobile-width view of the dashboard:
+
+<img src="docs/screenshots/dashboard-mobile.webp" alt="Dashboard at mobile width" width="260">
+
+The Expo mobile POS (`mitra-pintar-mobile/`) is included in the repo but has no screenshots here.
 
 ---
 
@@ -13,8 +34,8 @@ Mitra Pintar empowers warung and kios owners to manage their daily operations wi
 
 - Browse 18 pre-seeded Indonesian kiosk products across 3 categories (Makanan, Minuman, Kebutuhan Rumah)
 - Add items to cart with quantity controls — stock guard prevents overselling
-- Generate a dynamic **AstraPay QRIS** code for the customer to scan
-- Poll payment status in real-time (2.5s intervals)
+- Generate a **simulated QRIS** code (dummy string, not a real payable QR)
+- Poll a simulated payment status (2.5s intervals)
 - Display a **Digital Receipt** on successful payment
 - Deduct inventory automatically on transaction completion
 
@@ -22,7 +43,7 @@ Mitra Pintar empowers warung and kios owners to manage their daily operations wi
 > Used by **store owners at the counter or office**
 
 - **KPI Metrics**: Today's revenue, transaction volume, merchant wallet balance
-- **AI Inventory Forecast**: Scans stock levels, flags Kritis / Rendah items, recommends restock quantities and costs
+- **Inventory Forecast** (rule-based, no ML model): Scans stock levels, flags Kritis / Rendah items, recommends restock quantities and costs
 - **Kulakan (Restock)**: One-tap disbursement from merchant wallet to replenish stock
 - **Micro-Lending Portal**: Apply for instant working capital from Astra Financial (tenor: 3/6/12 months) with a live credit score
 - **Transaction History**: Full ledger of QRIS sales, kulakan debits, and loan events
@@ -31,9 +52,9 @@ Mitra Pintar empowers warung and kios owners to manage their daily operations wi
 
 ---
 
-## 🧠 AI Inventory Intelligence
+## 🧠 Inventory Intelligence (rule-based)
 
-The dashboard computes a live **credit score** (0–100) from:
+The dashboard computes a demo **credit score** (0–100) from a simple heuristic (not a real credit model):
 
 ```
 creditScore = 50
@@ -52,23 +73,23 @@ Scores below 40 trigger the lending recommendation. This score also gates the mi
 
 | Layer | Mobile | Web |
 |---|---|---|
-| Framework | React Native (Expo SDK 53) | Next.js 16 (App Router) |
+| Framework | React Native (Expo SDK 56) | Next.js 16 (App Router) |
 | Language | JavaScript (ES2022) | TypeScript |
 | Styling | StyleSheet API | Tailwind CSS v4 |
 | State | React `useState` / `useRef` | React `useState` / `useRef` + `localStorage` |
 | API | Custom `astrapay.js` | Custom `astrapay.ts` |
 | Routing | Single `App.js` | Next.js client-side routing |
 
-### API Layer — Transparent Fallback
+### API Layer — Simulated Fallback
 
 Both `src/api/astrapay.js` (mobile) and `src/lib/astrapay.ts` (web) implement a **fallback simulation** pattern:
 
 ```
-fetch() → success? → return real response
+fetch() → success? → return response (only if a reachable endpoint is configured; never verified against AstraPay)
 fetch() → error/CORS/timeout? → catch → return simulated success response
 ```
 
-This allows the app to run fully offline in development or when the sandbox API is unreachable.
+Without a configured, reachable endpoint the fetch always fails, so in practice every call returns the simulated response. This is what the app runs on.
 
 | Function | Fallback Delay | Returns |
 |---|---|---|
@@ -127,7 +148,7 @@ return () => { clearInterval(pollingIntervalRef.current); };
 
 | Platform | URL | Build Command | Notes |
 |---|---|---|---|
-| Web Dashboard (Vercel) | `pos-astrapay.vercel.app` | `npm run build` → `out/` | Static export |
+| Web Dashboard | Offline (previously on Vercel) | `npm run build` → `out/` | Static export |
 | Mobile (Expo) | Expo Go / bundle | `npx expo export --platform ios` | Run `npx expo start` |
 
 ---
@@ -144,8 +165,8 @@ return () => { clearInterval(pollingIntervalRef.current); };
 ### 1. Clone
 
 ```bash
-git clone https://github.com/seppam/mitra-pintar.git
-cd mitra-pintar
+git clone https://github.com/seppam/pos-astrapay.git
+cd pos-astrapay
 ```
 
 ### 2. Web Dashboard
@@ -156,18 +177,19 @@ cd mitra-pintar-web
 # Install dependencies
 npm install
 
-# Configure environment (optional — works without .env)
-cp .env.example .env.local
-# Edit .env.local to set real AstraPay sandbox credentials
-# Leave as-is for demo mode with simulated API responses
+# No .env needed — runs in simulation mode out of the box
 
 # Start dev server
 npm run dev
 # → http://localhost:3000
 
-# Production static build
+# Production static build (verified: builds cleanly)
 npm run build
-# Output in ./out/ — deploy to Vercel, Netlify, or GitHub Pages
+# Output in ./out/ — serve it with any static server, e.g.
+python3 -m http.server 3000 --directory out   # → http://localhost:3000
+
+# Note: `npm run lint` currently reports 4 errors (react-hooks/set-state-in-effect,
+# no-explicit-any) and some warnings; there is no automated test suite.
 ```
 
 ### 3. Mobile POS (iOS Simulator)
@@ -177,9 +199,6 @@ cd mitra-pintar-mobile
 
 # Install dependencies
 npm install
-
-# Configure environment (optional)
-cp .env.example .env.local
 
 # Start Expo dev server
 npx expo start
@@ -193,6 +212,8 @@ npx expo export --platform ios
 ```
 
 ### 4. Environment Variables
+
+Optional. Only needed if you want to point the API stubs at an endpoint of your own; the AstraPay sandbox was never integrated, and these values are placeholders, not real credentials.
 
 **Web** (`mitra-pintar-web/.env.local`):
 ```env
@@ -224,9 +245,9 @@ EXPO_PUBLIC_ASTRAPAY_API_KEY=dummy_api_key_abc
 2. Cashier taps [Buat QRIS]
    └─ Modal opens → "Memproses..." → Dynamic QRIS code appears
 
-3. Customer scans QR with any e-wallet app (GoPay, OVO, Dana, ShopeePay)
+3. (Simulated) The QR is a dummy string; no real e-wallet payment occurs
 
-4. Mobile polls /v1.0/qr/qr-mpm-query every 2.5s
+4. Mobile polls a simulated status check (stub for /v1.0/qr/qr-mpm-query) every 2.5s
    └─ POT-01: Timer cleared immediately on cancel or completion
 
 5. Payment confirmed → Digital Receipt displayed
@@ -238,7 +259,7 @@ EXPO_PUBLIC_ASTRAPAY_API_KEY=dummy_api_key_abc
 ### Flow 2: Owner Restocks (Web)
 
 ```
-1. Owner opens dashboard → AI flags items with "Kritis" or "Rendah"
+1. Owner opens dashboard → rule-based forecast flags items with "Kritis" or "Rendah"
    └─ Each row shows recommended restock quantity and cost
 
 2. Owner clicks [Kulakan] on a row
@@ -308,11 +329,11 @@ POS Astrapay/
 | No backend server (static export) | Fully client-side; no server infrastructure needed for hackathon demo |
 | `localStorage` for persistence | Zero-dependency client state across page reloads |
 | `stateRef` for async closures | React functional `setState` stale-closure risk eliminated |
-| Fallback API simulation | App is fully usable without real AstraPay sandbox credentials |
+| Simulated API layer | No AstraPay sandbox access was obtained; the app runs entirely on simulated responses |
 | Mobile: single `App.js` | React Native Expo project; rapid prototyping during hackathon |
 
 ---
 
 ## 👤 Author
 
-**Muhamad Septian Pamungkas** — AstraPay Hackathon Submission
+**Muhamad Septian Pamungkas** — participant, AstraPay Hackathon (prototype; not affiliated with or endorsed by AstraPay)
